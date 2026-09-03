@@ -72,7 +72,7 @@ float Gx, Gy, Gz;
 float pitch_vel_ang_global = 0;
 float pitch_ang_global = 0;
 int16_t saida_ctrl = 0;
-float ang_ref = -2.28;
+float ang_ref = -3.85;
 
 char msg_usb[60];
 char msg_uart[11];
@@ -81,17 +81,49 @@ SemaphoreHandle_t i2cMutex;
 
 uint16_t duty_cycle = 0;
 
-//		Variaveis Filtro de Kalman
 
-static float Q = 0.01;						// Variância do processo de medição
-static float R = 50;						// Variância da medição
-static float x_est[2] = {0, 0};				// Matriz dos estados estimados
-static float P = 1;							// Erro inicial estimado
+// Variáveis de estado
+static float kf_angle = 0.0f;
+static float kf_bias  = 0.0f;
+static float P[2][2] = {{1,0},{0,1}};
+
+static const float Q_angle = 0.001f;   // ruído de processo do ângulo
+static const float Q_bias  = 0.003f;   // ruído de processo do bias
+static const float R_measure = 0.03f;  // ruído de medição do acelerômetro
+
+float kalmanFilter(float newAngle, float newRate, float dt) {
+    // Predição
+    float rate = newRate - kf_bias;
+    kf_angle += dt * rate;
+
+    P[0][0] += dt * (dt*P[1][1] - P[0][1] - P[1][0] + Q_angle);
+    P[0][1] -= dt * P[1][1];
+    P[1][0] -= dt * P[1][1];
+    P[1][1] += Q_bias * dt;
+
+    // Atualização (correção com acelerômetro)
+    float S = P[0][0] + R_measure;
+    float K0 = P[0][0] / S;
+    float K1 = P[1][0] / S;
+
+    float y = newAngle - kf_angle;  // inovação
+    kf_angle += K0 * y;
+    kf_bias  += K1 * y;
+
+    float P00_temp = P[0][0];
+    float P01_temp = P[0][1];
+
+    P[0][0] -= K0 * P00_temp;
+    P[0][1] -= K0 * P01_temp;
+    P[1][0] -= K1 * P00_temp;
+    P[1][1] -= K1 * P01_temp;
+
+    return kf_angle;
+}
 
 //		Variaveis LQR
 
-//float K[4] = {0, 0, 996.8794, 117.8126};	// Matriz de ganhos K
-float K[4] = {0, 0, 56772, 6669};
+float K[4] = {0, 0, 150000, 3000};
 
 float x[2] = {0,0};							// Matriz dos estados (ângulo e aceleração angular)
 
@@ -508,25 +540,9 @@ void StartSensorTask(void const * argument)
 	          float accel_roll  = atan2f(Ay, Az) * 180.0f / 3.141592653589793;
 	          float accel_pitch = atan2f(-Ax, Az) * 180.0f / 3.141592653589793;
 
-	          // --------- Filtro complementar ---------
-	          roll_task  = ALPHA * (roll_task  + Gx * dt) + (1.0f - ALPHA) * accel_roll;
-	          pitch_task = ALPHA * (pitch_task + Gy * dt) + (1.0f - ALPHA) * accel_pitch;
 
-	          // Filtro de Kalman
-
-	          float x_pred[2] = {x_est[0],x_est[1]};
-	          float P_pred = P + Q;
-	          float K_kalman = (P_pred / (P_pred + R));
-
-	          x_est[0] = (x_pred[0] + K_kalman*(pitch_task - x_pred[0]));
-	          x_est[1] = (x_pred[1] + K_kalman*(Gy - x_pred[1]));
-
-	          P = (1 - K_kalman)*P_pred;
-
-
-	          pitch_ang_global = x_est[0];
-
-	          pitch_vel_ang_global = x_est[1];
+	          pitch_ang_global = kalmanFilter(accel_pitch, Gy, dt);
+	          pitch_vel_ang_global = Gy - kf_bias;   // velocidade angular já corrigida do bias
 
 	osDelay(1);
   }
