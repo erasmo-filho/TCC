@@ -60,7 +60,6 @@ osThreadId UartTaskHandle;
 /* USER CODE BEGIN PV */
 
 #define MPU6050_ADDR (0x68 << 1)
-#define ALPHA	0.98f
 
 extern I2C_HandleTypeDef hi2c1;
 
@@ -72,7 +71,7 @@ float Gx, Gy, Gz;
 float pitch_vel_ang_global = 0;
 float pitch_ang_global = 0;
 int16_t saida_ctrl = 0;
-float ang_ref = -3.85;
+float ang_ref = -3.24;	// Angulo de referencia do MPU6050 (utilizado para calibrar o "zero") do pendulo
 
 char msg_usb[60];
 char msg_uart[11];
@@ -123,9 +122,9 @@ float kalmanFilter(float newAngle, float newRate, float dt) {
 
 //		Variaveis LQR
 
-float K[4] = {0, 0, 150000, 3000};
+float K[4] = {-316, -2828, 118990, 3004}; //Matriz de ganhos K
 
-float x[2] = {0,0};							// Matriz dos estados (ângulo e aceleração angular)
+float x[2] = {0,0};				// Matriz dos estados (ângulo e aceleração angular)
 
 /* USER CODE END PV */
 
@@ -214,7 +213,7 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of blinkTask */
-  osThreadDef(blinkTask, StartBlinkTask, osPriorityIdle, 0, 128);
+  osThreadDef(blinkTask, StartBlinkTask, osPriorityIdle, 0, 256);
   blinkTaskHandle = osThreadCreate(osThread(blinkTask), NULL);
 
   /* definition and creation of sensorTask */
@@ -226,7 +225,7 @@ int main(void)
   PwmTaskHandle = osThreadCreate(osThread(PwmTask), NULL);
 
   /* definition and creation of LQRTask */
-  osThreadDef(LQRTask, StartLQRTask, osPriorityNormal, 0, 512);
+  osThreadDef(LQRTask, StartLQRTask, osPriorityNormal, 0, 1024);
   LQRTaskHandle = osThreadCreate(osThread(LQRTask), NULL);
 
   /* definition and creation of UartTask */
@@ -508,41 +507,41 @@ void StartSensorTask(void const * argument)
   /* Infinite loop */
 	uint8_t buffer[14];
 
-    static float roll_task = 0.0f;
-    static float pitch_task = 0.0f;
-
     const float dt = 0.001f;
+
   for(;;)
   {
-	  if (xSemaphoreTake(i2cMutex, portMAX_DELAY))
-	          {
-	              HAL_I2C_Mem_Read(&hi2c1, MPU6050_ADDR, 0x3B, 1, buffer, 14, HAL_MAX_DELAY);
-	              xSemaphoreGive(i2cMutex);
-	          }
-
-	          int16_t Accel_X = (buffer[0] << 8) | buffer[1];
-	          int16_t Accel_Y = (buffer[2] << 8) | buffer[3];
-	          int16_t Accel_Z = (buffer[4] << 8) | buffer[5];
-
-	          int16_t Gyro_X  = (buffer[8] << 8) | buffer[9];
-	          int16_t Gyro_Y  = (buffer[10] << 8) | buffer[11];
-	          int16_t Gyro_Z  = (buffer[12] << 8) | buffer[13];
-
-	          // Conversão
-	          Ax = Accel_X / 16384.0;
-	          Ay = Accel_Y / 16384.0;
-	          Az = Accel_Z / 16384.0;
-
-	          Gx = Gyro_X / 131.0;
-	          Gy = Gyro_Y / 131.0;
-	          Gz = Gyro_Z / 131.0;
-
-	          float accel_roll  = atan2f(Ay, Az) * 180.0f / 3.141592653589793;
-	          float accel_pitch = atan2f(-Ax, Az) * 180.0f / 3.141592653589793;
 
 
-	          pitch_ang_global = kalmanFilter(accel_pitch, Gy, dt);
-	          pitch_vel_ang_global = Gy - kf_bias;   // velocidade angular já corrigida do bias
+		  if (xSemaphoreTake(i2cMutex, portMAX_DELAY))
+				  {
+					  HAL_I2C_Mem_Read(&hi2c1, MPU6050_ADDR, 0x3B, 1, buffer, 14, HAL_MAX_DELAY);
+					  xSemaphoreGive(i2cMutex);
+				  }
+
+				  int16_t Accel_X = (buffer[0] << 8) | buffer[1];
+				  int16_t Accel_Y = (buffer[2] << 8) | buffer[3];
+				  int16_t Accel_Z = (buffer[4] << 8) | buffer[5];
+
+				  int16_t Gyro_X  = (buffer[8] << 8) | buffer[9];
+				  int16_t Gyro_Y  = (buffer[10] << 8) | buffer[11];
+				  int16_t Gyro_Z  = (buffer[12] << 8) | buffer[13];
+
+				  // Conversão
+				  Ax = Accel_X / 16384.0;
+				  Ay = Accel_Y / 16384.0;
+				  Az = Accel_Z / 16384.0;
+
+				  Gx = Gyro_X / 131.0;
+				  Gy = Gyro_Y / 131.0;
+				  Gz = Gyro_Z / 131.0;
+
+				  float accel_pitch = atan2f(-Ax, Az) * 180.0f / 3.141592653589793;
+
+
+				  pitch_ang_global = kalmanFilter(accel_pitch, Gy, dt);
+				  pitch_vel_ang_global = Gy - kf_bias;   // velocidade angular já corrigida do bias
+
 
 	osDelay(1);
   }
@@ -581,7 +580,7 @@ void StartPwmTask(void const * argument)
 	  //FRENTE
 	  if(saida_ctrl < 0)
 	  {
-		  if(pitch_ang_global > 30) duty_cycle = 0;
+		  if(pitch_ang_global > 34.3) duty_cycle = 0;
 		  else duty_cycle = -(saida_ctrl);
 
 		  HAL_GPIO_WritePin(GPIOA,A7_IN1_Pin,GPIO_PIN_RESET);
@@ -598,7 +597,7 @@ void StartPwmTask(void const * argument)
 	  //RÉ
 	  if(saida_ctrl > 0)
 	  {
-		  if(pitch_ang_global < -30) duty_cycle = 0;
+		  if(pitch_ang_global < -25.7) duty_cycle = 0;
 		  else duty_cycle = (saida_ctrl);
 
 		  HAL_GPIO_WritePin(GPIOA,A7_IN1_Pin,GPIO_PIN_SET);
@@ -671,7 +670,8 @@ void StartUartTask(void const * argument)
 	  if(HAL_GetTick() - Timer_UART > 50)
 	  {
 		  Timer_UART = HAL_GetTick();
-		  sprintf(msg_usb,"Pitch:%.2f | Pitch_Accel:%.2f | CTRL: %d \n\r", pitch_ang_global, pitch_vel_ang_global, saida_ctrl);
+		  //sprintf(msg_usb,"Pitch:%.2f | Pitch_Accel:%.2f | CTRL: %d \n\r", pitch_ang_global, pitch_vel_ang_global, saida_ctrl);
+		  sprintf(msg_usb,"%.2f %.2f %d \n\r", pitch_ang_global, pitch_vel_ang_global, saida_ctrl);
 		  CDC_Transmit_FS((uint8_t*)msg_usb, strlen(msg_usb));
           vTaskDelay(pdMS_TO_TICKS(1)); // 1000 Hz
 	  }
