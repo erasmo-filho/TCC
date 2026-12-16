@@ -8,12 +8,18 @@ Este repositório reúne os projetos desenvolvidos ao longo do TCC, incluindo c�
 
 Os projetos são organizados de acordo com suas respectivas plataformas, experimentos e etapas de desenvolvimento.
 
+## 🎥 Vídeo do teste
+
+Vídeo do teste do robô autoequilibrante com controle LQR desenvolvido neste trabalho:
+
+▶️ [Assistir ao vídeo do teste no YouTube](https://youtube.com/shorts/dWhETrCeGhA)
+
 ## 🛠️ Tecnologias e ferramentas
 
 * **STM32CubeIDE / STM32CubeMX** — desenvolvimento e configuração dos microcontroladores STM32
 * **C/C++** — programação dos sistemas embarcados
 * **MATLAB/Simulink** — modelagem, simulação e análise dos sistemas de controle
-* **Git/GitHub** — versionamento e gerenciamento do código-fonte\
+* **Git/GitHub** — versionamento e gerenciamento do código-fonte
 
 ## 🎓 Objetivo
 
